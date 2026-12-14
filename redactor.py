@@ -3,7 +3,7 @@ from detector import detect_pii
 
 
 # ============================================================
-# PII REDACTION ENGINE
+# PRIVACY SHIELD AI - PII REDACTION ENGINE
 # ============================================================
 
 REDACTION_LABELS = {
@@ -28,10 +28,10 @@ def redact_text(text):
     if not text.strip():
         raise ValueError("Please enter text to redact.")
 
-    # Detect all supported PII categories
+    # Step 1: Detect PII
     findings = detect_pii(text)
 
-    # Replace from right to left so positions remain correct
+    # Step 2: Replace detected PII from right to left
     redacted_text = text
 
     for finding in sorted(
@@ -56,9 +56,11 @@ def redact_text(text):
             + redacted_text[end:]
         )
 
+    # Step 3: Return redaction results
     return {
         "original_text": text,
         "redacted_text": redacted_text,
         "total_detected": len(findings),
-        "findings": findings
+        "findings": findings,
+        "redaction_success": len(findings) > 0
     }

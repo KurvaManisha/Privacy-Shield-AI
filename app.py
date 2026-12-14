@@ -1120,6 +1120,7 @@ if page == "Command Center":
     show_footer()
 
 
+
 # ============================================================
 # 13. SMART REDACTION
 # ============================================================
@@ -1167,21 +1168,25 @@ elif page == "Smart Redaction":
 
                 result = run_scan(user_text)
 
-                if result["is_valid"]:
+                if result.get("needs_review", False):
+
+                    st.warning(
+                        "Redaction completed. Manual review is required."
+                    )
+
+                else:
 
                     st.success(
                         "Redaction and validation completed."
                     )
 
-                else:
-
-                    st.warning(
-                        "Redaction completed. Review validation."
-                    )
+                # ------------------------------------------------
+                # 01. SCAN SUMMARY
+                # ------------------------------------------------
 
                 show_section("01 / SCAN SUMMARY")
 
-                c1, c2, c3 = st.columns(3)
+                c1, c2, c3, c4 = st.columns(4)
 
                 c1.metric(
                     "PII DETECTED",
@@ -1190,13 +1195,27 @@ elif page == "Smart Redaction":
 
                 c2.metric(
                     "VALIDATION",
-                    "PASS" if result["is_valid"] else "REVIEW"
+                    result.get(
+                        "review_status",
+                        "VALIDATED" if result["is_valid"]
+                        else "NEEDS_REVIEW"
+                    )
                 )
 
                 c3.metric(
+                    "NEEDS REVIEW",
+                    "YES" if result.get("needs_review", False)
+                    else "NO"
+                )
+
+                c4.metric(
                     "PROMPT VERSION",
                     result["prompt_version"]
                 )
+
+                # ------------------------------------------------
+                # 02. PROTECTED OUTPUT
+                # ------------------------------------------------
 
                 show_section("02 / PROTECTED OUTPUT")
 
@@ -1206,6 +1225,10 @@ elif page == "Smart Redaction":
                         result["redacted_text"],
                         language="text"
                     )
+
+                # ------------------------------------------------
+                # 03. DETECTION FINDINGS
+                # ------------------------------------------------
 
                 show_section("03 / DETECTION FINDINGS")
 
@@ -1218,11 +1241,44 @@ elif page == "Smart Redaction":
                     for error in result["errors"]:
                         st.warning(error)
 
+                # ------------------------------------------------
+                # 04. UNCERTAIN MATCH REVIEW
+                # ------------------------------------------------
+
+                show_section("04 / UNCERTAIN MATCH REVIEW")
+
+                review_candidates = result.get(
+                    "review_candidates", []
+                )
+
+                if result.get("needs_review", False):
+
+                    st.warning(
+                        "Manual review required. "
+                        "The system found information that needs attention."
+                    )
+
+                    show_review_candidates(review_candidates)
+
+                    if result.get("review_reason"):
+
+                        st.info(result["review_reason"])
+
+                else:
+
+                    st.success(
+                        "No uncertain matches require manual review."
+                    )
+
                 if result.get("uncertainty"):
 
                     st.info(result["uncertainty"])
 
-                show_section("04 / DOWNLOAD REPORTS")
+                # ------------------------------------------------
+                # 05. DOWNLOAD REPORTS
+                # ------------------------------------------------
+
+                show_section("05 / DOWNLOAD REPORTS")
 
                 c1, c2 = st.columns(2)
 

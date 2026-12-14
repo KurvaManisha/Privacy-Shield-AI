@@ -1,10 +1,10 @@
 
-from typing import Literal, List
+from typing import Literal, List, Optional
 from pydantic import BaseModel, Field
 
 
 # ============================================================
-# PII FINDING SCHEMA
+# PRIVACY SHIELD AI - PII FINDING SCHEMA
 # ============================================================
 
 PIIType = Literal[
@@ -38,6 +38,7 @@ class PIIFinding(BaseModel):
 
 class RedactionResponse(BaseModel):
 
+    # Processing status
     status: str = "success"
 
     prompt_version: str
@@ -50,13 +51,28 @@ class RedactionResponse(BaseModel):
 
     findings: List[PIIFinding] = Field(default_factory=list)
 
+    # Validation result
     is_valid: bool
 
     errors: List[str] = Field(default_factory=list)
 
+    # Mentor feedback improvement
+    review_status: Literal[
+        "VALIDATED",
+        "NEEDS_REVIEW"
+    ] = "VALIDATED"
+
+    needs_review: bool = False
+
+    review_reason: Optional[str] = None
+
+    remaining_findings: List[PIIFinding] = Field(
+        default_factory=list
+    )
+
     uncertainty: str = (
-        "Detection supports email, phone, Aadhaar, PAN, "
-        "UPI ID, IFSC, passport, GSTIN, IP address "
-        "and date of birth patterns. Format matching "
-        "does not guarantee identity or document authenticity."
+        "Detection supports 10 predefined PII categories. "
+        "Pattern matching cannot guarantee complete detection, "
+        "identity verification or document authenticity. "
+        "Please manually review uncertain results."
     )

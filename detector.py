@@ -1,5 +1,4 @@
 
-
 import re
 import ipaddress
 from datetime import datetime
@@ -16,7 +15,23 @@ PATTERNS = {
     ),
 
     "PHONE": re.compile(
-        r"(?<!\d)(?:\+91[\s-]?)?[6-9]\d{9}(?!\d)"
+        r"""
+        (?<!\d)
+        (?:\+91[\s-]?)?
+        (?:
+            [6-9]\d{9}
+            |
+            [6-9]\d{4}[\s-]\d{5}
+            |
+            [6-9]\d{2}[\s-]\d{3}[\s-]\d{4}
+            |
+            \([6-9]\d{2}\)[\s-]?\d{3}[\s-]?\d{4}
+            |
+            \([6-9]\d{4}\)[\s-]?\d{5}
+        )
+        (?!\d)
+        """,
+        re.VERBOSE
     ),
 
     "PAN": re.compile(
@@ -60,6 +75,20 @@ PATTERNS = {
 
 
 # ============================================================
+# UNCERTAIN PHONE MATCH PATTERN
+# ============================================================
+
+REVIEW_NUMBER_PATTERN = re.compile(
+    r"(?<!\w)(?:\+?\d[\d\s().-]{6,}\d)(?!\w)"
+)
+
+PHONE_CONTEXT_PATTERN = re.compile(
+    r"\b(?:phone|mobile|contact|telephone|tel|alternate\s+number)\b",
+    re.IGNORECASE
+)
+
+
+# ============================================================
 # VALIDATION HELPERS
 # ============================================================
 
@@ -95,7 +124,7 @@ def valid_aadhaar_format(value):
     digits = re.sub(r"\D", "", value)
 
     # Format validation only.
-    # This does not verify Aadhaar authenticity or checksum.
+    # Does not verify Aadhaar authenticity or checksum.
     return len(digits) == 12 and digits[0] != "0"
 
 
@@ -116,17 +145,14 @@ def detect_pii(text):
 
             value = match.group(0)
 
-            # Validate IP address
             if pii_type == "IP_ADDRESS":
                 if not valid_ip(value):
                     continue
 
-            # Validate Aadhaar format
             if pii_type == "AADHAAR":
                 if not valid_aadhaar_format(value):
                     continue
 
-            # Validate date of birth
             if pii_type == "DATE_OF_BIRTH":
                 if not valid_dob(match):
                     continue
@@ -138,17 +164,85 @@ def detect_pii(text):
                 "end": match.end()
             })
 
-    # Sort findings by original text position
-    findings.sort(key=lambda item: (item["start"], item["end"]))
+    findings.sort(
+        key=lambda item: (item["start"], item["end"])
+    )
 
-    # Remove overlapping findings to avoid double detection
     final_findings = []
 
     for finding in findings:
 
-        if final_findings and finding["start"] < final_findings[-1]["end"]:
+        if (
+            final_findings
+            and finding["start"] < final_findings[-1]["end"]
+        ):
             continue
 
         final_findings.append(finding)
 
     return final_findings
+
+
+# ============================================================
+# UNCERTAIN MATCH DETECTION
+# ============================================================
+
+def detect_review_candidates(text):
+
+    if not isinstance(text, str):
+        raise TypeError("Input must be text.")
+
+    confirmed_findings = detect_pii(text)
+
+    review_candidates = []
+
+    context_matches = list(
+        PHONE_CONTEXT_PATTERN.finditer(text)
+    )
+
+    for match in REVIEW_NUMBER_PATTERN.finditer(text):
+
+        value = match.group(0)
+        digits = re.sub(r"\D", "", value)
+
+        # Consider only number-like sequences with 8-15 digits.
+        if not 8 <= len(digits) <= 15:
+            continue
+
+        start = match.start()
+        end = match.end()
+
+        # Skip numbers already detected as supported PII.
+        already_detected = any(
+            start < item["end"] and end > item["start"]
+            for item in confirmed_findings
+        )
+
+        if already_detected:
+            continue
+
+        # Flag separated numbers or numbers near phone-related labels.
+        has_separators = bool(
+            re.search(r"[\s().-]", value)
+        )
+
+        has_phone_context = any(
+            abs(context.start() - start) <= 40
+            for context in context_matches
+        )
+
+        if not (has_separators or has_phone_context):
+            continue
+
+        review_candidates.append({
+            "type": "POSSIBLE_PHONE",
+            "value": value,
+            "start": start,
+            "end": end,
+            "reason": (
+                "Number-like sequence was not recognized "
+                "as a supported phone format. Manual review required."
+            )
+        })
+
+    return review_candidates
